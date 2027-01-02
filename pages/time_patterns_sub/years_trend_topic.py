@@ -170,7 +170,7 @@ def update_graph(chosen):
     prevent_initial_call=True
 )
 def download_year_trend_csv(_, chosen):
-    main_df, _, _, _, _ = years_trend_result(chosen)
+    main_df, *_ = years_trend_result(chosen)
 
     return dcc.send_data_frame(
         main_df.to_csv,

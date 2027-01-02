@@ -7,7 +7,7 @@ class userQueries:
     """
 
     def __init__(self, db):
-        self.con = db.con
+        self.con = db.con.cursor()
 
     def get_user_info_by_email(self, email):
         if not email:

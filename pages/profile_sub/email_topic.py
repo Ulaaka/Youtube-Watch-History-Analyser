@@ -1,5 +1,3 @@
-import hmac
-import time
 import dash_mantine_components as dmc
 
 from dash import html, callback, Input, Output, State, no_update
@@ -9,10 +7,10 @@ from queries.users import userQueries
 from queries.query_connection import db
 from werkzeug.security import check_password_hash
 from .profile_user import get_current_user
+from utils.codes import cooldown_left, save_code, check_code
 from utils.helpers import (
     check_email_validity,
-    send_reset_digits,
-    hash_code
+    send_reset_digits
 )
 from visual.components import (
     create_countdown,
@@ -27,11 +25,7 @@ from visual.inputs import (
 )
 
 
-DIGITS_SIZE = 4
-CODE_LIFETIME_SECONDS = 10 * 60
-MAX_ATTEMPTS = 5
-
-PENDING_CHANGES = {}
+DIGITS_SIZE = 6
 
 
 def email_layout():
@@ -49,7 +43,7 @@ def email_layout():
         dmc.Text(id="email_countdown_text", size="sm", c="dimmed",
                  ta="center", my=12),
         dmc.Center(
-            create_pin_input("email_pin_input"),
+            create_pin_input("email_pin_input", length=DIGITS_SIZE),
             mb=20
         ),
         create_button("update_email_button", "Update Email", as_row=False),
@@ -80,6 +74,7 @@ def send_email_code(n_clicks, new_email, password):
     if not n_clicks:
         return no_update, no_update, no_update
 
+    password = (password or "").strip()
     user = get_current_user()
 
     if not user:
@@ -96,17 +91,16 @@ def send_email_code(n_clicks, new_email, password):
     if query.get_user_info_by_email(new_email):
         return create_error_text("Email is already registered", outputs=3)
 
-    code = send_reset_digits(DIGITS_SIZE, new_email)
+    key = f"email:{user['user_id']}"
+    if wait := cooldown_left(key):
+        return create_error_text(f"Wait {wait} seconds before requesting another code", outputs=3)
+
+    code = send_reset_digits(DIGITS_SIZE, new_email, user["username"])
 
     if not code:
         return create_error_text("Could not send the code", outputs=3)
 
-    PENDING_CHANGES[user["user_id"]] = {
-        "email": new_email,
-        "code_hash": hash_code(new_email, code),
-        "expires_at": time.time() + CODE_LIFETIME_SECONDS,
-        "attempts": 0,
-    }
+    save_code(key, new_email, code)
 
     sent = dmc.Text("Code sent to your new email", c="green", size="sm",
                     ta="center", mt=12)
@@ -132,27 +126,9 @@ def handle_email_pin(n_clicks, entered_value):
     if not entered_value or len(entered_value) != DIGITS_SIZE:
         return create_error_text("Entered code is incomplete", outputs=2)
 
-    pending = PENDING_CHANGES.get(user["user_id"])
-
-    if not pending:
-        return create_error_text("Please request a code first", outputs=2)
-
-    if time.time() > pending["expires_at"]:
-        PENDING_CHANGES.pop(user["user_id"], None)
-        return create_error_text("Code expired. Request a new one.", outputs=2)
-
-    pending["attempts"] += 1
-
-    if pending["attempts"] > MAX_ATTEMPTS:
-        PENDING_CHANGES.pop(user["user_id"], None)
-        return create_error_text("Too many attempts. Request a new code.",
-                                 outputs=2)
-
-    new_email = pending["email"]
-
-    if not hmac.compare_digest(pending["code_hash"],
-                               hash_code(new_email, entered_value)):
-        return create_error_text("Incorrect code.", outputs=2)
+    new_email, error = check_code(f"email:{user['user_id']}", entered_value)
+    if error:
+        return create_error_text(error, outputs=2)
 
     query = userQueries(db)
 
@@ -162,13 +138,11 @@ def handle_email_pin(n_clicks, entered_value):
     try:
         query.update_email(user_id=user["user_id"], email=new_email)
     except Exception as e:
-        return create_error_text(f"Update Unsuccessful: {e}", outputs=2)
+        return create_error_text("Update Unsuccessful", outputs=2)
 
     user_info = list(session["user_info"])
     user_info[-2] = new_email
     session["user_info"] = user_info
-
-    PENDING_CHANGES.pop(user["user_id"], None)
 
     updated = dmc.Text("Email Updated", c="green", size="sm", ta="center", mt=12)
     return updated, new_email

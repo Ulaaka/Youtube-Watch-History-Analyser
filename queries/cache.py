@@ -8,7 +8,7 @@ caches = list()
 @lru_cache(maxsize=8)
 def load(db, user_id, version):
     cursor  = db.con.cursor()
-    sql = "SELECT * FROM watch_history WHERE user_id = ?"
+    sql = "SELECT * EXCLUDE (time_stamp_utc) FROM watch_history WHERE user_id = ?"
     params = [user_id]
     return cursor.execute(sql, params).df()
 

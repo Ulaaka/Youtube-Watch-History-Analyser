@@ -55,7 +55,7 @@ def create_tree_map_graph(df, constant, layer_list, value, color, hover_value=No
         color=color, hover_data=hover_value if hover_value else [],
         custom_data=[custom_col] if custom_col else None,
         color_continuous_scale=scale,
-        color_continuous_midpoint=np.average(df[color], weights=df[value]),
+        color_continuous_midpoint=np.average(df[color], weights=df[value]) if df[value].sum() else 0,
     )
     fig.update_traces(
         marker=dict(cornerradius=0, line=dict(width=0)),
@@ -111,6 +111,8 @@ def create_calendar_heatmap_graph(df, date, value, colorscale="Blues", zmid=None
 
     s = df.set_index(pd.to_datetime(df[date]))[value]
     years = sorted(s.index.year.unique())
+    if not years:
+        return polish_graph(go.Figure(), grid=None)
 
     fig = make_subplots(
         rows=len(years),

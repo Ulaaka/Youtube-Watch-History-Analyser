@@ -52,7 +52,7 @@ def channel_trend_layout():
         id=YEAR_DROPDOWN_ID,
         text="Year",
         options=["All"] + years,
-        value=max(years)
+        value=max(years, default=None)
     )
 
     type_dropdown = create_dropdown(

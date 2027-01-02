@@ -232,9 +232,8 @@ class VideoQueries:
         """
         Finds max of total number of videos in each video length
         """
-        result =  df[df["video_length"] > 0].groupby("video_length", as_index = False)["video_url"].apply(list)
-        result["count"] = result["video_url"].apply(lambda x: len(x))
-
+        result = df[df["video_length"] > 0].groupby("video_length", as_index=False)\
+            .agg(video_url=("video_url", list), count=("video_url", "size"))
         return result, result["count"].max()
 
     def max_video_length(self):

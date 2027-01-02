@@ -26,6 +26,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 ENV NLTK_DATA=/usr/local/share/nltk_data
 RUN python -m nltk.downloader -d /usr/local/share/nltk_data stopwords
 
+# writable folder for the database
+RUN mkdir -p /app/data && chown appuser /app/data
+ENV DB_PATH=/app/data/watch_history.duckdb
+
 USER appuser
 
 COPY --chown=appuser:appuser . .

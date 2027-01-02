@@ -55,6 +55,10 @@ class RecordQueries:
         """
 
         df = self.base.date_range_handler(lower_range, upper_range, as_dataframe=True)
+        if df.empty:
+            empty = pd.DataFrame(columns=['Name', 'Video URL', 'Type', 'Category', 'Channel Name', 'Channel URL', 'Timestamp'])
+            return empty, empty, 0, 0, None
+
         df = self.base.create_session_groups(df)
 
         result = df[df["group"] == df["group"].value_counts().idxmax()].drop(columns = ['diff_mins', 'group', 'historyID']).sort_values("time_stamp", ascending=True)
@@ -87,6 +91,9 @@ class RecordQueries:
             df = df[df['video_type'] == video_type]
         if video_category:
             df = df[df['video_category'] == video_category]
+
+        if df.empty:
+            return 0
 
         result = df.groupby("group", as_index = False)['historyID'].count()["historyID"].mean().astype("int")
         return result

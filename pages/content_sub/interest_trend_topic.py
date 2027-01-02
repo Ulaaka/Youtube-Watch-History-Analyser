@@ -47,7 +47,7 @@ def interest_trend_layout():
         id=YEAR_ID,
         text="Year",
         options=["All"] + years,
-        value=max(years),
+        value=max(years, default=None),
         size=3
     )
 

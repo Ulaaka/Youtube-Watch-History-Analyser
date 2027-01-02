@@ -106,6 +106,8 @@ def rabbit_hole_result(start_date, end_date):
 @user_cache
 def build_rabbit_hole(start_date, end_date):
     df, top_5, length, minutes, first_video_stamp = rabbit_hole_result(start_date, end_date)
+    if df.empty:
+        return [], "No videos in this date range", []
 
     scroll = create_timeline_videos(
         df,

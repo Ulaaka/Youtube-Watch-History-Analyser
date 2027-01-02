@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from nltk.corpus import stopwords
 from .cache import load_history, update_cache
 
@@ -37,42 +38,41 @@ class BaseQueries:
     def history_table(self):
         return load_history(self.db, self.user_id)
 
-    @property
-    def videos_table(self):
+    def cached_videos(self, video_ids):
         """
-        Returns a set of stored ids in the table
+        Returns {video_id: (type, category, length)} for the ids already stored
         """
-        sql = "SELECT video_url FROM videos_store"
-        result = self.con.execute(sql).fetchall()
-        return set(row[0] for row in result)
+        if not video_ids:
+            return {}
+        sql = """SELECT video_id, video_type, video_category, video_length FROM videos
+                 WHERE list_contains(?, video_id)"""
+        return {row[0]: row[1:] for row in self.con.execute(sql, [video_ids]).fetchall()}
 
     def insert_history(self, history_list):
         """
-        Inserts parsed info into database
+        Inserts parsed info into database, ignoring events this user already has
         """
-
-        if len(history_list) != 0:
-            try:
-                sql = """INSERT OR IGNORE INTO watch_history (user_id, video_url, video_name, video_type, video_category, video_length, channel_url, channel_name, time_stamp) VALUES (?,?,?,?,?,?,?,?,?)"""
-                self.con.executemany(sql, history_list)
-                update_cache(self.user_id)
-            except Exception as e:
-                raise e
-        else:
-            pass
+        if history_list:
+            self._bulk_insert("watch_history", [
+                "user_id", "video_url", "video_name", "video_type", "video_category", "video_length",
+                "channel_url", "channel_name", "time_stamp", "time_stamp_utc"], history_list)
+            update_cache(self.user_id)
 
     def insert_videos(self, videos_list):
         """
-        Inserts parsed info into videos table (should not contain user_id)
+        Caches API results (no user data)
         """
-        if len(videos_list) != 0:
-            try:
-                sql = """INSERT INTO videos_store (video_url, video_name, video_type, video_category, video_length, channel_url, channel_name, time_stamp) VALUES (?,?,?,?,?,?,?,?)"""
-                self.con.executemany(sql, videos_list)
-            except Exception as e:
-                raise e
-        else:
-            pass
+        if videos_list:
+            self._bulk_insert("videos", ["video_id", "video_type", "video_category", "video_length"], videos_list)
+
+    def _bulk_insert(self, table, columns, rows):
+        # table and columns are constants from this class, never user input
+        self.con.register("batch", pd.DataFrame(rows, columns=columns))
+        try:
+            names = ", ".join(columns)
+            self.con.execute(f"INSERT OR IGNORE INTO {table} ({names}) SELECT {names} FROM batch")
+        finally:
+            self.con.unregister("batch")
 
     def date_range_handler(self, lower_range=None, upper_range=None, as_dataframe=False):
         """
@@ -91,13 +91,13 @@ class BaseQueries:
             params.append(lower_range)
 
         if upper_range:
-            conditions.append("time_stamp <= ?")
+            conditions.append("time_stamp < CAST(? AS DATE) + INTERVAL 1 DAY")
             params.append(upper_range)
 
         time_query = f"WHERE {' AND '.join(conditions)}"
 
         if as_dataframe:
-            query = "SELECT * FROM watch_history " + time_query
+            query = "SELECT * EXCLUDE (time_stamp_utc) FROM watch_history " + time_query
             return self.con.execute(query, params).df().drop(columns = "user_id")
 
         return time_query, params

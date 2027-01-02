@@ -1,4 +1,4 @@
-import dash, django, os
+import dash, django, logging, os
 
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
@@ -8,6 +8,10 @@ from flask import request, redirect, session
 from decouple import config
 from dash_social_signin import install_assets
 from authentication.social_back import social_auth
+from queries.query_connection import db
+from queries.users import userQueries
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'settings')
 django.setup()
@@ -24,7 +28,6 @@ app = dash.Dash(
 
 server = app.server
 server.secret_key = config("SECRET_KEY")
-app.server.secret_key = config("GOOGLE_CLIENT_SECRET")
 app.server.register_blueprint(social_auth)
 
 
@@ -97,10 +100,19 @@ app.layout = dmc.MantineProvider(
 )
 
 
+PUBLIC = ["/login", "/register", "/reset_code", "/reset_password"]
+
+
 @server.before_request
-def show_login_first():
-    if request.path == "/" and not session.get("logged_in"):
+def guard_pages():
+    section = request.path.split("/")[1]
+    sections = {page["relative_path"].split("/")[1] for page in dash.page_registry.values()}
+    if section not in sections or request.path in PUBLIC:
+        return
+    if not session.get("logged_in"):
         return redirect("/login")
+    if section not in ("upload", "profile") and not userQueries(db).has_history(session["user_info"][-1]):
+        return redirect("/upload")
 
 
 @app.callback(
@@ -155,4 +167,4 @@ app.clientside_callback(
 )
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8050, debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=8050, debug=config("DEBUG", default=False, cast=bool), use_reloader=False)

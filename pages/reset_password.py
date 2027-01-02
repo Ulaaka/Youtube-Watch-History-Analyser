@@ -46,13 +46,16 @@ def handle_login(n_clicks, password, password_verify):
     if not n_clicks:
         return no_update, no_update
 
-    if not check_email_validity(email):
-         return no_update, "Invalid Email"
+    if not email:
+        return no_update, "Verify your email first"
 
     result= query.get_user_info_by_email(email)
 
     if not result:
         return no_update, "Unregistered Email"
+
+    password = (password or "").strip()
+    password_verify = (password_verify or "").strip()
 
     if not all([password, password_verify]):
         return no_update, "Enter All Fields"

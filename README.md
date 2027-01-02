@@ -68,6 +68,8 @@ Manage your account and switch between light and dark mode.
 ![Profile settings and dark theme](./assets/gifs/features_app.gif)
 ## Getting started
 
+Requires Python 3.12 or newer. If you have a `watch_history.duckdb` from an older version, delete it first.
+
 ### 1. Clone the repository
 
 ```bash
@@ -137,7 +139,7 @@ Or build and run it yourself:
 
 ```bash
 docker build -t html_processor .
-docker run --rm -p 8050:8050 --env-file .env html_processor
+docker run --rm -p 8050:8050 --env-file .env -v watch-data:/app/data html_processor
 ```
 
 ## Project structure

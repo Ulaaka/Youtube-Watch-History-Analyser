@@ -49,6 +49,9 @@ def change_password(n_clicks, submit, old_password, new_password_1, new_password
     if not user:
         return message("Log in to change your password")
 
+    old_password, new_password_1, new_password_2 = (
+        (p or "").strip() for p in (old_password, new_password_1, new_password_2))
+
     if not all([old_password, new_password_1, new_password_2]):
         return message("Enter All Fields")
 

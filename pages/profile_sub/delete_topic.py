@@ -41,6 +41,7 @@ def delete_profile(n_clicks, password, confirmed):
     if not n_clicks:
         return no_update, no_update
 
+    password = (password or "").strip()
     user = get_current_user()
 
     if not user:

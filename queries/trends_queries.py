@@ -276,7 +276,7 @@ class TrendQueries:
         result["Rank"] = result.groupby("Year-Quarter")["Sub Count"].rank(method="first", ascending=False).astype(int)
 
         year_df = df[df['Year'] == year]
-        latest_quarter = year_df.sort_values(['Quarter', 'time_stamp'])['Quarter'].iloc[-1]
+        latest_quarter = year_df["Quarter"].max()
         last_quarter = f"{year} - {latest_quarter}"
 
         highlight = (
@@ -340,7 +340,7 @@ class TrendQueries:
 
         result["Rank"] = result.groupby("Year")["Sub Count"].rank(method="first", ascending=False).astype(int)
 
-        last_quarter = df[df["ranked"] == 1]["Year"].drop_duplicates()[0]
+        last_quarter = df[df["ranked"] == 1]["Year"].iloc[0]
         highlight = result[result["Year"] == last_quarter].sort_values("Rank").head(5)[category_or_type]
 
         category_or_type_result = result.groupby(category_or_type, as_index = False)["Sub Count"].sum()\

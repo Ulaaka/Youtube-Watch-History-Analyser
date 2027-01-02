@@ -57,7 +57,7 @@ def quarters_trend_layout():
         id=YEAR_ID,
         text="Year",
         options=years,
-        value=max(years),
+        value=max(years, default=None),
         size=4
     )
 
@@ -184,7 +184,7 @@ def update_graph(year, chosen):
     prevent_initial_call=True
 )
 def download_quarter_trend_csv(_, year, chosen):
-    main_df, _, _, _, _ = quarters_trend_result(chosen, year)
+    main_df, *_ = quarters_trend_result(chosen, year)
 
     return dcc.send_data_frame(
         main_df.to_csv,

@@ -1,8 +1,9 @@
-import dateutil.parser, concurrent.futures, asyncio, os, re
-import numpy as np
+import asyncio, logging, os, re
+from urllib.parse import urlparse, parse_qs
 
 from bs4 import BeautifulSoup
 from main.requests import Requests
+from main.timestamps import parse_timestamp
 from queries.base_queries import BaseQueries
 
 category_mapping = {
@@ -62,58 +63,58 @@ class HTML_Parser:
     def __init__(self, html_text, db, user_id):
         self.soup = BeautifulSoup(html_text, "lxml")
         self.user_id = user_id
-        self.videos_table = BaseQueries(db, user_id).videos_table
+        self.queries = BaseQueries(db, user_id)
 
     def html_parser(self):
-        request = Requests()
-        history_list = []
-        matches = list(self.soup.find_all("div", class_="outer-cell mdl-cell mdl-cell--12-col mdl-shadow--2dp"))
-        SECTION_SIZE = 40
+        """
+        Returns one row per watch event. The videos cache only decides which
+        videos need an API call, never which events are kept.
+        """
+        matches = self.soup.find_all("div", class_="outer-cell mdl-cell mdl-cell--12-col mdl-shadow--2dp")
+        events = self.extract_info(matches)
+        ids = [self.video_id(event[0]) for event in events]
+        details = self.video_details(list(dict.fromkeys(ids)))
 
-        sections = [matches[i:i+SECTION_SIZE] for i in range(0, len(matches), SECTION_SIZE)]
+        unavailable = ("unavailable", "unavailable", -1)
+        return [
+            (self.user_id, url, name, *details.get(video_id, unavailable), channel_url, channel_name, timestamp, utc)
+            for video_id, (url, name, channel_url, channel_name, timestamp, utc) in zip(ids, events)
+        ]
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-            for result in list(executor.map(lambda section: self.section_parsing(section, request), sections)):
-                history_list.extend((self.user_id , *row) for row in result)
+    def video_details(self, video_ids):
+        """
+        Maps video id to (type, category, length in minutes), calling the API only for uncached ids
+        """
+        details = self.queries.cached_videos(video_ids)
+        missing = [video_id for video_id in video_ids if video_id not in details]
+        if not missing:
+            return details
 
-        return history_list
+        fetched = asyncio.run(Requests().find_duration_video(missing))
+        new = {}
+        for video_id, (seconds, category) in fetched.items():
+            length = -1 if seconds is None else round(seconds / 60 * 2) / 2
+            new[video_id] = (self.define_type(seconds), self.category_mapper(category), length)
 
-    def section_parsing(self, section, request):
-        result_list = self.extract_info(section)
+        self.queries.insert_videos([(video_id, *row) for video_id, row in new.items()])
+        return {**details, **new}
 
-        # skip previously processed videos by checking video url
-        filtered = []
-        id_list = []
-
-        for video in result_list:
-            if video[0] not in self.videos_table:
-                filtered.append(video)
-                id_list.append(video[0][-11:])
-
-        result_list = filtered
-
-        # catch processed videos from here
-        duration_list = asyncio.run(request.find_duration_video(id_list))
-        key_set = set(duration_list.keys())
-        for idx, i in enumerate(id_list):
-            if i in key_set:
-                video_type = self.define_type(duration_list[i][0])
-                video_length = np.round(((duration_list[i][0]) / 60) * 2) / 2
-                video_category = self.category_mapper(duration_list[i][1])
-                result_list[idx][2:2] = [video_type, video_category, video_length]
-            else:
-                result_list[idx][2:2] = ["unavailable", "unavailable", -1]
-
-        return tuple(result_list)
+    def video_id(self, url):
+        return parse_qs(urlparse(url).query).get("v", [url])[0]
 
     def extract_info(self, section_list):
         return_list = []
+        unreadable = 0
         for i in section_list:
 
             if i.find(string=lambda t: t and t.strip().startswith("Details:")):
                 continue
 
             sub_content = i.find("div", "content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1")
+
+            if sub_content is None:
+                unreadable += 1
+                continue
 
             # find the links (should be 2)
             matches = sub_content.find_all("a")
@@ -122,19 +123,24 @@ class HTML_Parser:
                 continue
 
             # find the link, and title for both video and channel
-            video_link = matches[0].get("href")
+            video_link = matches[0].get("href", "")
             video_name = matches[0].get_text(strip=True)
             channel_link = matches[1].get("href")
             channel_name = matches[1].get_text(strip=True)
 
             # the timestamp
-            timestamp = list(sub_content.stripped_strings)[-1].replace("\u202f", " ")
-            timestamp = dateutil.parser.parse(timestamp).strftime("%Y-%m-%d %H:%M:%S")
-
             if not self.video_authenticator(video_link):
                 continue
 
-            return_list.append([video_link, video_name, channel_link, channel_name, timestamp])
+            try:
+                timestamp, utc = parse_timestamp(list(sub_content.stripped_strings)[-1])
+            except (ValueError, OverflowError):
+                unreadable += 1
+                continue
+
+            return_list.append([video_link, video_name, channel_link, channel_name, timestamp, utc])
+
+        logging.info("parsed %d watch events, %d unreadable", len(return_list), unreadable)
         return return_list
 
     def video_authenticator(self, url):
@@ -146,10 +152,10 @@ class HTML_Parser:
         return False
 
     def define_type(self, seconds):
-        if seconds <= 180:
+        if seconds is None:
+            return "unknown"
+        elif seconds <= 180:
             return "reel"
-        elif seconds == -1:
-            return "unavailable video"
         else:
             return "video"
 

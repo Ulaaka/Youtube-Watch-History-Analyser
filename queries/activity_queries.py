@@ -1,4 +1,5 @@
 import numpy as np
+from datetime import timedelta
 from .base_queries import BaseQueries
 class ActivityQueries:
     def __init__(self, db, user_id):
@@ -127,16 +128,23 @@ class ActivityQueries:
 
         chosen = 'video_category' if category_or_type == 'Category' else 'video_type'
 
+        # divide by the calendar days of each kind between the first and last matching event
+        first, last = self.con.execute(
+            f"SELECT CAST(MIN(time_stamp) AS DATE), CAST(MAX(time_stamp) AS DATE) FROM watch_history {time_query}", params
+        ).fetchone()
+        weekdays = int(np.busday_count(first, last + timedelta(days=1))) if first else 0
+        weekends = (last - first).days + 1 - weekdays if first else 0
+
         sql_define_days = f"""
             select
                 {chosen},
-                round(sum(case when day_type = 'weekday' then avg else 0 end)) as weekday_avg,
-                round(sum(case when day_type = 'weekend' then avg else 0 end)) as weekend_avg
+                round(sum(case when day_type = 'weekday' then avg else 0 end), 2) as weekday_avg,
+                round(sum(case when day_type = 'weekend' then avg else 0 end), 2) as weekend_avg
             from (
                     select
                         day_type,
                         {chosen},
-                        round(count(*) / (case when day_type = 'weekday' then 5 else 2 end), 2) as avg
+                        round(count(*) / (case when day_type = 'weekday' then ? else ? end), 2) as avg
                     from (
                             select
                                 *,
@@ -152,11 +160,11 @@ class ActivityQueries:
             group by {chosen}
         """
 
-        df = self.con.execute(sql_define_days, params).df().rename(columns = {'video_type' : 'Type', "video_category" : 'Category',  'weekday_avg' : 'Weekday Average', 'weekend_avg' : 'Weekend Average'})
+        df = self.con.execute(sql_define_days, [max(weekdays, 1), max(weekends, 1), *params]).df().rename(columns = {'video_type' : 'Type', "video_category" : 'Category',  'weekday_avg' : 'Weekday Average', 'weekend_avg' : 'Weekend Average'})
 
         chosen = 'Category' if category_or_type == 'Category' else 'Type'
         temp = df.assign(Difference = df['Weekday Average'] - df['Weekend Average'])
-        avg_diff = temp["Difference"].abs().mean().round(2)
+        avg_diff = 0.0 if temp.empty else round(float(temp["Difference"].abs().mean()), 2)
 
         temp["abs_diff"] = temp["Difference"].abs().round(2)
         max_diff = temp[temp["abs_diff"] == temp["abs_diff"].max()][[chosen, "abs_diff"]]
@@ -170,5 +178,5 @@ class ActivityQueries:
         return df, df_comp, avg_diff, self.difference_helper(max_diff, chosen), self.difference_helper(min_diff, chosen)
 
     def difference_helper(self, df, chosen):
-        result = [df["abs_diff"].iloc[0], df[chosen].to_list()]
+        result = [df["abs_diff"].iloc[0] if len(df) else 0, df[chosen].to_list()]
         return result

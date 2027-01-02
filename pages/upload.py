@@ -1,4 +1,4 @@
-import dash, base64
+import dash, base64, logging
 import dash_mantine_components as dmc
 
 from dash import html, callback, Input, Output, State, no_update
@@ -68,15 +68,16 @@ def save_file(contents, filename):
     if not user:
         return "/login", no_update
 
-    result = contents.split(",", 1)
-    html_text = base64.b64decode(result[-1]).decode("utf-8", errors="replace")
-
-    parser = HTML_Parser(StringIO(html_text), db, user[-1])
-
-    history_list = parser.html_parser()
-    videos_list =  [video[1:] for video in history_list]
-
-    HTML_Processor(history_list, videos_list, db, user[-1])
+    try:
+        html_text = base64.b64decode(contents.split(",", 1)[-1]).decode("utf-8", errors="replace")
+        history_list = HTML_Parser(StringIO(html_text), db, user[-1]).html_parser()
+        if not history_list:
+            return no_update, "No watch history found. Upload watch-history.html from Google Takeout (English)."
+        HTML_Processor(history_list, db, user[-1])
+        logging.info("upload processed: %d events", len(history_list))
+    except Exception:
+        logging.exception("upload failed")
+        return no_update, "Could not process the file. Please try again."
 
     session["has_uploaded"] = True
     return "/", "File has been processed"

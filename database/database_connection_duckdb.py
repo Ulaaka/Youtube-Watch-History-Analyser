@@ -1,17 +1,18 @@
 import duckdb
+from decouple import config
 
 class DatabaseDuck:
     """
     Creates non-persistent database using duckdb
     """
 
-    def __init__(self):
+    def __init__(self, path=None):
 
         """
         Constructor for database creation
         """
 
-        self.con = duckdb.connect("watch_history.duckdb")
+        self.con = duckdb.connect(path or config("DB_PATH", default="watch_history.duckdb"))
         # create users table
         self.con.execute("CREATE SEQUENCE IF NOT EXISTS seq_user_id START 1")
         self.con.execute("""
@@ -37,10 +38,15 @@ class DatabaseDuck:
                 video_length    FLOAT        NOT NULL,
                 channel_url     VARCHAR(255) NOT NULL,
                 channel_name    VARCHAR(255) NOT NULL,
-                time_stamp      DATETIME,
-                UNIQUE (video_url, time_stamp)
+                time_stamp      DATETIME     NOT NULL,
+                time_stamp_utc  DATETIME     NOT NULL,
+                UNIQUE (user_id, video_url, time_stamp_utc)
         )
         """)
+        columns = [row[0] for row in self.con.execute("DESCRIBE watch_history").fetchall()]
+        if "time_stamp_utc" not in columns:
+            raise RuntimeError("Old database schema: delete the .duckdb file, then register and upload again")
+
         self.con.execute("""
         CREATE INDEX IF NOT EXISTS video_index
         ON watch_history (video_name)
@@ -50,19 +56,12 @@ class DatabaseDuck:
         ON watch_history (channel_name, time_stamp)
         """)
 
-        # create table which stores videos
-        self.con.execute("CREATE SEQUENCE IF NOT EXISTS seq_storeID START 1")
+        # API results shared by all users: one row per video, no user data
         self.con.execute("""
-        CREATE TABLE IF NOT EXISTS videos_store (
-                storeID       INTEGER PRIMARY KEY DEFAULT nextval('seq_storeID'),
-                video_url       VARCHAR(255) NOT NULL,
-                video_name      VARCHAR(255) NOT NULL,
-                video_type      VARCHAR(255) NOT NULL,
-                video_category  VARCHAR(255) NOT NULL,
-                video_length    FLOAT        NOT NULL,
-                channel_url     VARCHAR(255) NOT NULL,
-                channel_name    VARCHAR(255) NOT NULL,
-                time_stamp      DATETIME
+        CREATE TABLE IF NOT EXISTS videos (
+                video_id        VARCHAR PRIMARY KEY,
+                video_type      VARCHAR NOT NULL,
+                video_category  VARCHAR NOT NULL,
+                video_length    FLOAT   NOT NULL
         )
         """)
-        self.con.execute("CREATE INDEX IF NOT EXISTS idx_video_url ON videos_store(video_url)")

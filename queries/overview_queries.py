@@ -78,6 +78,9 @@ class OverviewQueries:
         if video_type:
             df = df[df['video_type'] == video_type]
 
+        if df.empty:
+            return pd.DataFrame({'Date': pd.Series(dtype='datetime64[ns]'), 'Total Count': pd.Series(dtype=int)})
+
         df['Date'] = df['time_stamp'].dt.normalize()
 
         df = df.groupby('Date').size()
@@ -196,13 +199,10 @@ class OverviewQueries:
         Total number of unique videos by type
         """
 
-        df = self.history_table.copy()
-        result= (
-            df.drop_duplicates(subset = "video_url")
-            .groupby("video_type", as_index = False)["historyID"].count()
-            .rename(columns = {"historyID" : "Count"})
-        )
-        return result["Count"].to_list() + [result["Count"].sum()]
+        df = self.history_table.drop_duplicates(subset="video_url")
+        counts = df["video_type"].value_counts()
+        by_type = [int(counts.get(t, 0)) for t in ("reel", "unavailable", "video")]
+        return by_type + [len(df)]
 
     def total_number_days(self):
         """

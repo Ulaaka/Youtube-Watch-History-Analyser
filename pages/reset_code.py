@@ -1,11 +1,12 @@
-import dash, hmac
+import dash
 import dash_mantine_components as dmc
 
 from dash import html, Input, Output, callback, State, no_update
 from utils.helpers import send_reset_digits
 from flask import session
 
-from utils.helpers import check_email_validity, hash_code
+from utils.helpers import check_email_validity
+from utils.codes import cooldown_left, save_code, check_code
 from queries.query_connection import db
 from queries.users import userQueries
 from visual.components import create_paper, create_time_interval
@@ -16,7 +17,7 @@ from visual.inputs import (
     create_text_input
 )
 
-DIGITS_SIZE = 4
+DIGITS_SIZE = 6
 
 dash.register_page(__name__, path="/reset_code", name="Reset Code")
 
@@ -28,7 +29,7 @@ def layout():
         dmc.Center(dmc.Text(id="countdown_text")),
         html.Br(),
         dmc.Center(
-            create_pin_input("pin_input")
+            create_pin_input("pin_input", length=DIGITS_SIZE)
         ),
         html.Br(),
         dmc.Group(
@@ -86,9 +87,14 @@ def send_code(n_clicks, user_email):
     if not check_email_validity(user_email):
          return "Invalid Email", no_update, no_update
 
+    user_email = user_email.strip().lower()
     result = query.get_user_info_by_email(user_email)
     if not result:
          return "Email is not registered", no_update, no_update
+
+    key = f"reset:{user_email}"
+    if wait := cooldown_left(key):
+        return f"Wait {wait} seconds before requesting another code", no_update, no_update
 
     code = send_reset_digits(DIGITS_SIZE, user_email, result[0])
 
@@ -97,7 +103,7 @@ def send_code(n_clicks, user_email):
     else:
         session.pop("verified_email", None)
         session["reset_email"] = user_email
-        session["code_hash"] = hash_code(user_email, code)
+        save_code(key, user_email, code)
         return "", 0, False
 
 
@@ -119,15 +125,13 @@ def handle_pin(n_clicks, entered_value):
         return no_update, "Entered code is incomplete"
 
     email = session.get("reset_email")
-    code_hash = session.get("code_hash")
-
-    if not email or not code_hash:
+    if not email:
         return no_update, "Please request a code first"
 
-    if not hmac.compare_digest(code_hash, hash_code(email, entered_value)):
-        return no_update, "Incorrect code."
+    email, error = check_code(f"reset:{email}", entered_value)
+    if error:
+        return no_update, error
 
-    session.pop("code_hash", None)
     session["verified_email"] = email
 
     return "/reset_password", ""

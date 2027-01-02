@@ -1,4 +1,4 @@
-import random, re, hmac
+import re, hmac, secrets
 import pandas as pd
 from decouple import config
 from flask import  current_app
@@ -34,7 +34,7 @@ def check_email_validity(email):
     """
     regex = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,7}"
 
-    if re.fullmatch(regex, email):
+    if re.fullmatch(regex, email or ""):
         return True
     return False
 
@@ -47,6 +47,7 @@ def check_password_safety(password):
     letters and special characters (!$@%))
     """
 
+    password = password or ""
     if len(password) >= 8 and re.search(r"\d", password) and re.search(r"[A-Za-z]", password) and re.search(r"[!$@%]", password):
         return True
     else:
@@ -60,7 +61,7 @@ def generate_random_digits(digits_size):
     """
     digits_string = ''
     for i in range(digits_size):
-        number = random.randint(0, 9)
+        number = secrets.randbelow(10)
         digits_string+=str(number)
 
     return digits_string
